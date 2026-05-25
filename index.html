@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Suzimara Ramos - Controle de Diabetes</title>
+  
+  <!-- Tailwind CSS para Estilização Moderna -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts (Inter) -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Font Awesome para Ícones -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- SDKs do Firebase Compat (Evita bloqueios de iFrame e garante compatibilidade total) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .sheet-table th, .sheet-table td {
+      border: 1px solid #e2e8f0;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- SCREEN: LOGIN WITH GOOGLE -->
+  <div id="screen-login" class="fixed inset-0 bg-teal-600 z-[9999] flex flex-col items-center justify-center p-4 text-white">
+    <div class="max-w-md w-full bg-white text-slate-800 p-8 rounded-2xl shadow-2xl text-center space-y-6">
+      <div class="bg-teal-50 w-20 h-20 rounded-full flex items-center justify-center mx-auto text-teal-600">
+        <i class="fa-solid fa-droplet text-4xl animate-bounce"></i>
+      </div>
+      <div>
+        <h1 class="text-2xl font-bold text-teal-800">Controle de Carboidratos</h1>
+        <p class="text-sm text-slate-500 mt-2">Plataforma de Acompanhamento - Suzimara Ramos</p>
+      </div>
+      <p class="text-xs text-slate-400">Entre com sua conta do Google para sincronizar suas refeições e glicemias em tempo real com a planilha da sua Nutricionista.</p>
+      
+      <button id="btnLoginGoogle" class="w-full flex items-center justify-center space-x-3 bg-white hover:bg-slate-50 text-slate-700 font-bold py-3 px-4 border border-slate-300 rounded-xl shadow-sm transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24">
+          <path fill="#EA4335" d="M12.24 10.285V14.4h6.887c-.275 1.565-1.88 4.604-6.887 4.604-4.33 0-7.859-3.579-7.859-8s3.529-8 7.859-8c2.46 0 4.105 1.025 5.047 1.926l3.227-3.107C18.29 1.98 15.44 1 12.24 1 6.033 1 12.24s5.033 11.24 11.24 11.24c6.478 0 10.793-4.537 10.793-10.986 0-.746-.08-1.32-.176-1.886H12.24z"/>
+        </svg>
+        <span>Entrar com o Google</span>
+      </button>
+
+      <button id="btnBypassLogin" class="text-xs text-teal-600 hover:text-teal-700 font-semibold underline block mx-auto">
+        Usar Modo Offline (Sem Conta)
+      </button>
+    </div>
+  </div>
+
+  <!-- Main App Shell (Hidden until login) -->
+  <div id="app-shell" class="hidden flex-col min-h-screen">
+    <!-- Top Header Bar -->
+    <header class="bg-teal-600 text-white shadow-md sticky top-0 z-50">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
+        <div class="flex items-center space-x-3">
+          <div class="bg-white/15 p-2 rounded-full">
+            <i class="fa-solid fa-droplet text-xl text-teal-200"></i>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold tracking-wide" id="headerPatientName">Suzimara Ramos</h1>
+            <p class="text-xs text-teal-100 flex items-center gap-1.5" id="syncStatusWrapper">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" id="statusDot"></span>
+              <span id="syncText">Conectando...</span>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-4">
+          <div class="hidden sm:flex items-center space-x-2 bg-teal-700/50 py-1.5 px-3 rounded-lg text-sm">
+            <span class="font-medium text-teal-100">Alvo:</span>
+            <span class="font-bold text-white" id="headerTargetGlycemia">100</span>
+            <span class="text-xs text-teal-200">mg/dL</span>
+          </div>
+          <button id="btnLogout" class="text-teal-100 hover:text-white text-sm" title="Sair da Conta">
+            <i class="fa-solid fa-right-from-bracket text-lg"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Wrapper -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-24">
+      
+      <!-- Quick Status Cards Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div class="p-3 bg-teal-50 text-teal-600 rounded-lg">
+            <i class="fa-solid fa-heart-pulse text-2xl"></i>
+          </div>
+          <div>
+            <p class="text-xs text-slate-500 font-medium">Última Glicemia</p>
+            <div class="flex items-baseline space-x-1">
+              <span class="text-2xl font-bold" id="cardLastGlycemia">--</span>
+              <span class="text-xs text-slate-400">mg/dL</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div class="p-3 bg-indigo-50 text-indigo-600 rounded-lg">
+            <i class="fa-solid fa-wheat-awn text-2xl"></i>
+          </div>
+          <div>
+            <p class="text-xs text-slate-500 font-medium">Carboidratos Hoje</p>
+            <div class="flex items-baseline space-x-1">
+              <span class="text-2xl font-bold text-slate-700" id="cardCarbsToday">0</span>
+              <span class="text-xs text-slate-400">g</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div class="p-3 bg-amber-50 text-amber-600 rounded-lg">
+            <i class="fa-solid fa-syringe text-2xl"></i>
+          </div>
+          <div>
+            <p class="text-xs text-slate-500 font-medium">Insulina Rápida Hoje</p>
+            <div class="flex items-baseline space-x-1">
+              <span class="text-2xl font-bold text-slate-700" id="cardInsulinToday">0.0</span>
+              <span class="text-xs text-slate-400">UI</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div class="p-3 bg-rose-50 text-rose-600 rounded-lg">
+            <i class="fa-solid fa-clock-rotate-left text-2xl"></i>
+          </div>
+          <div>
+            <p class="text-xs text-slate-500 font-medium">Próxima Basal</p>
+            <span class="text-sm font-semibold text-slate-700" id="cardNextBasal">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: DASHBOARD & ALERTS -->
+      <div id="view-dashboard" class="space-y-6">
+        <div class="bg-gradient-to-r from-teal-500 to-cyan-600 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div class="relative z-10 max-w-lg">
+            <h2 class="text-xl font-bold mb-2">Olá, Suzimara!</h2>
+            <p class="text-teal-50 text-sm mb-4">Como você está se sentindo hoje? Vamos manter o foco na contagem de carboidratos para manter suas glicemias na meta.</p>
+            <button onclick="switchTab('register')" class="bg-white text-teal-700 px-4 py-2.5 rounded-lg text-sm font-bold shadow-sm hover:bg-teal-50 transition">
+              <i class="fa-solid fa-plus mr-1.5"></i> Nova Refeição / Glicemia
+            </button>
+          </div>
+          <div class="absolute right-4 bottom-0 opacity-10 text-[10rem] pointer-events-none translate-y-6">
+            <i class="fa-solid fa-utensils"></i>
+          </div>
+        </div>
+
+        <!-- Quick Basal Confirmation Section -->
+        <div class="bg-white rounded-xl p-5 border border-slate-100 shadow-sm">
+          <h3 class="font-bold text-slate-700 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-syringe text-teal-600"></i> Registro de Insulina Basal (Glargina)
+          </h3>
+          <p class="text-xs text-slate-500 mb-4">Confirme se você já aplicou suas doses de Glargina hoje para manter o histórico atualizado.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="flex justify-between items-center p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div>
+                <p class="text-sm font-semibold text-slate-700">Dose da Manhã (07:00)</p>
+                <p class="text-xs text-slate-500" id="labelBasalMorning">18 Unidades</p>
+              </div>
+              <button onclick="logBasal('morning')" id="btnBasalMorning" class="bg-teal-600 text-white text-xs px-3 py-2 rounded-lg font-bold hover:bg-teal-700">
+                Registrar Aplicação
+              </button>
+            </div>
+            <div class="flex justify-between items-center p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div>
+                <p class="text-sm font-semibold text-slate-700">Dose da Noite (21:00)</p>
+                <p class="text-xs text-slate-500" id="labelBasalNight">5 Unidades</p>
+              </div>
+              <button onclick="logBasal('night')" id="btnBasalNight" class="bg-teal-600 text-white text-xs px-3 py-2 rounded-lg font-bold hover:bg-teal-700">
+                Registrar Aplicação
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: REGISTER MEAL / GLYCEMIA (Fluxo Principal) -->
+      <div id="view-register" class="hidden space-y-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
+          <h2 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-utensils text-teal-600"></i> Novo Registro de Alimentação & Dose
+          </h2>
+
+          <!-- Step 1: Pre-Prandial Glycemia -->
+          <div class="mb-5 bg-teal-50/50 p-4 rounded-xl border border-teal-100">
+            <label class="block text-sm font-semibold text-teal-900 mb-1 flex items-center gap-1.5">
+              <i class="fa-solid fa-gauge-high"></i> Glicemia Capilar Atual (antes da refeição)
+            </label>
+            <div class="flex items-center space-x-2">
+              <input type="number" id="inputGlycemia" placeholder="Ex: 120" class="w-full bg-white border border-teal-200 rounded-lg py-2.5 px-3 focus:ring-2 focus:ring-teal-500 outline-none font-semibold text-lg text-slate-700">
+              <span class="text-sm font-bold text-teal-800 shrink-0">mg/dL</span>
+            </div>
+            <p class="text-xs text-teal-600/80 mt-1">Opcional para cálculo apenas de carboidratos, obrigatório para cálculo de correção.</p>
+          </div>
+
+          <!-- Step 2: Choose Input Mode for Meal -->
+          <div class="mb-6">
+            <label class="block text-sm font-semibold text-slate-700 mb-2">Como você deseja informar o que consumiu?</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button onclick="setInputMode('audio')" id="btnModeAudio" class="flex flex-col items-center justify-center p-3 border-2 border-teal-600 bg-teal-50 text-teal-700 rounded-xl transition duration-150">
+                <i class="fa-solid fa-microphone text-xl mb-1.5"></i>
+                <span class="text-xs font-semibold">Falar (Áudio)</span>
+              </button>
+              <button onclick="setInputMode('photo')" id="btnModePhoto" class="flex flex-col items-center justify-center p-3 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition duration-150">
+                <i class="fa-solid fa-camera text-xl mb-1.5"></i>
+                <span class="text-xs font-semibold">Enviar Foto</span>
+              </button>
+              <button onclick="setInputMode('text')" id="btnModeText" class="flex flex-col items-center justify-center p-3 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition duration-150">
+                <i class="fa-solid fa-pen-to-square text-xl mb-1.5"></i>
+                <span class="text-xs font-semibold">Digitar Texto</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Mode: AUDIO -->
+          <div id="container-audio" class="space-y-3">
+            <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 text-center">
+              <p class="text-xs text-slate-500 mb-3">Clique no botão abaixo para falar o que comeu. Ex: "Vou comer 3 colheres de arroz, feijão e frango."</p>
+              <button type="button" id="btnRecord" class="w-16 h-16 rounded-full bg-rose-600 text-white flex items-center justify-center mx-auto shadow-md hover:bg-rose-700 transition focus:outline-none">
+                <i class="fa-solid fa-microphone text-2xl" id="micIcon"></i>
+              </button>
+              <p class="text-xs font-bold text-rose-600 mt-2" id="recordStatus">Parado</p>
+            </div>
+            <div class="bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Transcrição do Áudio:</label>
+              <textarea id="audioTranscription" rows="2" class="w-full bg-transparent border-0 outline-none text-sm text-slate-700 resize-none" placeholder="O texto da sua fala aparecerá aqui..."></textarea>
+            </div>
+          </div>
+
+          <!-- Mode: PHOTO -->
+          <div id="container-photo" class="hidden space-y-3">
+            <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 text-center">
+              <p class="text-xs text-slate-500 mb-3">Envie uma foto do seu prato para análise nutricional automática.</p>
+              <label class="inline-flex items-center justify-center px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg cursor-pointer text-sm shadow-sm transition">
+                <i class="fa-solid fa-image mr-2"></i> Selecionar Imagem
+                <input type="file" id="inputPhoto" accept="image/*" class="hidden" onchange="previewSelectedImage(event)">
+              </label>
+              <div id="photoPreviewContainer" class="hidden mt-4 max-w-xs mx-auto">
+                <img id="photoPreview" class="rounded-xl shadow-md max-h-48 mx-auto" src="" alt="Foto do Prato">
+                <button onclick="clearPhotoSelection()" class="text-xs text-rose-600 font-semibold mt-2 underline">Remover Imagem</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode: TEXT -->
+          <div id="container-text" class="hidden">
+            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Descreva o que comeu e quantidade:</label>
+            <textarea id="manualText" rows="3" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:ring-2 focus:ring-teal-500 outline-none text-slate-700" placeholder="Ex: 3 colheres de sopa de arroz branco, 1 concha de feijão, 1 bife."></textarea>
+          </div>
+
+          <button onclick="estimateCarbohydrates()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-xl mt-6 shadow-sm transition flex items-center justify-center">
+            <i class="fa-solid fa-calculator mr-2"></i> Analisar Alimentos & Contar Carboidratos
+          </button>
+        </div>
+
+        <!-- SECTION: ESTIMATION RESULTS AND DOSE CALCULATION -->
+        <div id="section-carb-results" class="hidden bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-5">
+          <h3 class="font-bold text-slate-700 text-lg flex items-center gap-1.5">
+            <i class="fa-solid fa-square-poll-vertical text-teal-600"></i> Análise Nutricional do Prato
+          </h3>
+
+          <div class="overflow-x-auto rounded-lg border border-slate-100">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  <th class="p-3">Alimento Identificado</th>
+                  <th class="p-3">Porção Estimada</th>
+                  <th class="p-3 text-right">Carboidratos (g)</th>
+                  <th class="p-3 text-right">Fonte Referência</th>
+                </tr>
+              </thead>
+              <tbody id="carbItemsTable" class="text-sm divide-y divide-slate-100"></tbody>
+              <tfoot>
+                <tr class="bg-teal-50/50 text-slate-800 font-bold">
+                  <td colspan="2" class="p-3 text-sm">Total Estimado:</td>
+                  <td class="p-3 text-right text-base text-teal-700" id="calcTotalCarbs">--</td>
+                  <td class="p-3 text-right text-xs text-slate-400">g</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div id="confidenceAlert" class="hidden p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-800 flex items-start space-x-2.5">
+            <div class="text-amber-600 text-lg mt-0.5"><i class="fa-solid fa-circle-info"></i></div>
+            <div class="text-xs">
+              <p class="font-bold">Estimativa Incerta</p>
+              <p class="mt-0.5">Caso discorde das porções ou alimentos identificados, você pode ajustar o total final de carboidratos logo abaixo.</p>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
+            <span class="text-xs font-bold text-slate-500 uppercase">Ajustar total se necessário:</span>
+            <input type="number" id="inputManualTotalCarbs" class="w-20 bg-white border border-slate-300 rounded px-2 py-1 text-center font-bold text-sm" oninput="recalculateDoses()">
+            <span class="text-xs text-slate-400">g de carboidratos</span>
+          </div>
+
+          <!-- Dose Sugerida Panel -->
+          <div class="bg-slate-50 rounded-xl p-5 border border-slate-200 space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-200 pb-3">
+              <h4 class="font-bold text-slate-700 text-sm">Cálculo de Dose de Insulina Aspart</h4>
+              <span class="text-xs bg-indigo-100 text-indigo-800 px-2 py-1 rounded font-bold" id="labelActiveTimeframe">--</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-slate-600">
+              <div class="p-3 bg-white rounded-lg shadow-2xs border border-slate-100">
+                <span class="block font-bold text-slate-500 mb-1">Dose para Carboidratos</span>
+                <div class="flex justify-between items-baseline font-mono text-sm">
+                  <span><span id="formulaCarb">0</span>g ÷ <span id="formulaRIC">0</span> (RIC)</span>
+                  <span class="font-bold text-slate-800 text-base" id="calcDoseCarb">0.0 UI</span>
+                </div>
+              </div>
+
+              <div class="p-3 bg-white rounded-lg shadow-2xs border border-slate-100">
+                <span class="block font-bold text-slate-500 mb-1">Dose para Correção</span>
+                <div class="flex justify-between items-baseline font-mono text-sm">
+                  <span id="formulaCorrectionSpan">(<span id="formulaCurrentGlic">0</span> - <span id="formulaTargetGlic">0</span>) ÷ <span id="formulaFS">0</span></span>
+                  <span class="font-bold text-slate-800 text-base" id="calcDoseCorrection">0.0 UI</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="p-4 bg-teal-600 text-white rounded-xl text-center shadow-xs">
+              <span class="text-xs uppercase font-bold text-teal-100 tracking-wider">Dose Total Sugerida (Aspart)</span>
+              <div class="text-3xl font-bold mt-1" id="calcDoseTotal">--</div>
+              <p class="text-[10px] text-teal-100 mt-2 max-w-md mx-auto leading-relaxed">
+                ⚠️ <strong>Atenção:</strong> Esta dose é uma sugestão computacional baseada nos parâmetros inseridos pela profissional responsável. Considere sintomas de hipoglicemia e atividade física antes de aplicar.
+              </p>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <label class="block text-sm font-bold text-slate-700">Dose Aplicada de Aspart (UI):</label>
+                <span class="text-xs text-slate-400">Informe a quantidade exata aplicada na caneta/seringa</span>
+              </div>
+              <input type="number" step="0.5" id="inputAppliedDose" class="w-full sm:w-28 bg-slate-50 border border-slate-300 rounded-lg py-2 px-3 text-center text-lg font-bold text-slate-700 focus:ring-2 focus:ring-teal-500 outline-none">
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Sintomas / Observações:</label>
+                <input type="text" id="inputSymptoms" placeholder="Ex: tremores, tontura, dor de cabeça" class="w-full bg-white border border-slate-200 rounded-lg py-2 px-3 text-sm outline-none focus:ring-2 focus:ring-teal-500">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Atividade Física Recente:</label>
+                <input type="text" id="inputExercise" placeholder="Ex: caminhada de 20 minutos" class="w-full bg-white border border-slate-200 rounded-lg py-2 px-3 text-sm outline-none focus:ring-2 focus:ring-teal-500">
+              </div>
+            </div>
+
+            <button onclick="saveMealLog()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition flex items-center justify-center text-base">
+              <i class="fa-solid fa-floppy-disk mr-2"></i> Confirmar Dose & Salvar na Planilha
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: GOOGLE SHEET INTEGRATION / LOGS -->
+      <div id="view-sheet" class="hidden space-y-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+                <i class="fa-solid fa-table-cells text-teal-600"></i> Planilha Integrada de Acompanhamento
+              </h2>
+              <p class="text-xs text-slate-400 mt-1">Todos os dados salvos são enviados automaticamente para a planilha Google da sua profissional.</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="exportToCSV()" class="bg-slate-100 text-slate-700 font-semibold text-xs px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-200 flex items-center gap-1.5 transition">
+                <i class="fa-solid fa-file-csv"></i> Exportar CSV
+              </button>
+              <button onclick="refreshLogs()" class="bg-teal-50 text-teal-700 font-semibold text-xs px-3 py-2 rounded-lg hover:bg-teal-100 flex items-center gap-1.5 transition">
+                <i class="fa-solid fa-arrows-rotate"></i> Atualizar
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-xs text-left border-collapse sheet-table">
+              <thead class="bg-slate-100 text-slate-700 uppercase tracking-wider font-semibold sticky top-0">
+                <tr>
+                  <th class="p-2.5 min-w-[100px]">Data</th>
+                  <th class="p-2.5 min-w-[70px]">Horário</th>
+                  <th class="p-2.5 min-w-[100px]">Tipo</th>
+                  <th class="p-2.5 text-center min-w-[70px]">Glicemia</th>
+                  <th class="p-2.5 min-w-[180px]">Alimentos / Descrição</th>
+                  <th class="p-2.5 text-center min-w-[50px]">Carbs (g)</th>
+                  <th class="p-2.5 text-center min-w-[50px]">RIC</th>
+                  <th class="p-2.5 text-center min-w-[50px]">FS</th>
+                  <th class="p-2.5 text-center min-w-[60px]">Dose Carb</th>
+                  <th class="p-2.5 text-center min-w-[60px]">Dose Corr.</th>
+                  <th class="p-2.5 text-center min-w-[60px]">Total Sugerido</th>
+                  <th class="p-2.5 text-center min-w-[60px]">Dose Aplicada</th>
+                  <th class="p-2.5 text-center min-w-[80px]">Glic. 2h Pós</th>
+                  <th class="p-2.5 min-w-[150px]">Observações / Sintomas</th>
+                  <th class="p-2.5 min-w-[180px] bg-amber-50/50">Nota da Nutricionista</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody" class="divide-y divide-slate-200 text-slate-700 bg-white">
+                <tr><td colspan="15" class="p-6 text-center text-slate-400">Carregando histórico...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: REMINDERS -->
+      <div id="view-reminders" class="hidden space-y-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
+          <h2 class="text-lg font-bold text-slate-700 mb-2 flex items-center gap-2">
+            <i class="fa-solid fa-bell text-teal-600"></i> Central de Lembretes & Notificações
+          </h2>
+          <p class="text-xs text-slate-500 mb-5">Configure e acompanhe os alertas diários e pós-prandiais de forma prática.</p>
+
+          <!-- Active Post-Prandial Countdown Timer -->
+          <div id="postPrandialAlertBox" class="hidden bg-indigo-50 border border-indigo-200 p-4 rounded-xl flex items-center justify-between shadow-sm">
+            <div class="flex items-center space-x-3">
+              <div class="text-indigo-600 text-2xl animate-spin"><i class="fa-solid fa-clock"></i></div>
+              <div>
+                <p class="text-xs font-bold text-indigo-900">Medição Pós-Prandial Programada</p>
+                <p class="text-[11px] text-indigo-700">Verifique sua glicemia capilar 2 horas após a refeição.</p>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="text-sm font-bold text-indigo-900 font-mono" id="postPrandialCountdown">02:00:00</span>
+            </div>
+          </div>
+
+          <!-- Fixed Reminders Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
+              <div>
+                <span class="text-xs text-slate-400 font-bold uppercase tracking-wider block">Glicemia Jejum</span>
+                <span class="text-sm font-semibold text-slate-700">Medição matinal em jejum</span>
+              </div>
+              <span class="text-sm font-bold text-teal-600 font-mono" id="remTimeFasting">07:00</span>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
+              <div>
+                <span class="text-xs text-slate-400 font-bold uppercase tracking-wider block">Glicemia Pré-Almoço</span>
+                <span class="text-sm font-semibold text-slate-700">Antes da principal refeição</span>
+              </div>
+              <span class="text-sm font-bold text-teal-600 font-mono" id="remTimePreLunch">12:00</span>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
+              <div>
+                <span class="text-xs text-slate-400 font-bold uppercase tracking-wider block">Glicemia Pré-Jantar</span>
+                <span class="text-sm font-semibold text-slate-700">Antes do jantar</span>
+              </div>
+              <span class="text-sm font-bold text-teal-600 font-mono" id="remTimePreDinner">19:00</span>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
+              <div>
+                <span class="text-xs text-slate-400 font-bold uppercase tracking-wider block">Glicemia Dormir</span>
+                <span class="text-sm font-semibold text-slate-700">Antes do repouso noturno</span>
+              </div>
+              <span class="text-sm font-bold text-teal-600 font-mono" id="remTimeBedtime">22:00</span>
+            </div>
+            <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center col-span-1 md:col-span-2">
+              <div class="flex items-center space-x-3">
+                <i class="fa-solid fa-syringe text-emerald-600 text-xl"></i>
+                <div>
+                  <span class="text-xs text-emerald-600 font-bold uppercase tracking-wider block">Aplicação Glargina</span>
+                  <span class="text-sm font-semibold text-emerald-800">Alertas de aplicação diária de Basal</span>
+                </div>
+              </div>
+              <div class="text-right font-mono text-xs font-bold text-emerald-700">
+                <div id="remTimeGlarginaMorning">07:00 (18U)</div>
+                <div id="remTimeGlarginaNight">21:00 (5U)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: CONFIGURATION / PROFESSIONAL PANEL -->
+      <div id="view-config" class="hidden space-y-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-6">
+          <div>
+            <h2 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+              <i class="fa-solid fa-user-doctor text-teal-600"></i> Painel de Configurações do Profissional
+            </h2>
+            <p class="text-xs text-slate-400 mt-1">Este espaço deve ser editado apenas pelo médico ou nutricionista responsável.</p>
+          </div>
+
+          <!-- Section 1: Paciente e Integracoes -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-700 border-b border-slate-200 pb-2">Informações Básicas</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">Nome Completo do Paciente:</label>
+                <input type="text" id="cfgPatientName" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">Glicemia Alvo (mg/dL):</label>
+                <input type="number" id="cfgTargetGlycemia" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 2: Basais -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-700 border-b border-slate-200 pb-2">Doses de Basal (Glargina)</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">Glargina Matinal (Dose & Horário):</label>
+                <div class="flex space-x-2">
+                  <input type="number" id="cfgBasalMorningDose" placeholder="Dose" class="w-1/2 bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+                  <input type="text" id="cfgBasalMorningTime" placeholder="Ex: 07:00" class="w-1/2 bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">Glargina Noturna (Dose & Horário):</label>
+                <div class="flex space-x-2">
+                  <input type="number" id="cfgBasalNightDose" placeholder="Dose" class="w-1/2 bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+                  <input type="text" id="cfgBasalNightTime" placeholder="Ex: 21:00" class="w-1/2 bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-700 outline-none">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Timeframe Parameters -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-700 border-b border-slate-200 pb-2">Relações por Faixas Horárias</h3>
+            <p class="text-[11px] text-slate-400">Configure as regras de sensibilidade para cada faixa horária.</p>
+            
+            <div class="space-y-3 divide-y divide-slate-200">
+              <div class="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <span class="text-xs font-bold text-teal-800">Madrugada (00:00 às 05:59)</span>
+                <div>
+                  <label class="block text-[10px] text-slate-400">RIC (1U para X g carb)</label>
+                  <input type="number" id="cfgRicT1" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">FS (Fator Sensibilidade)</label>
+                  <input type="number" id="cfgFsT1" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+              </div>
+              <div class="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <span class="text-xs font-bold text-teal-800">Manhã (06:00 às 09:59)</span>
+                <div>
+                  <label class="block text-[10px] text-slate-400">RIC (1U para X g carb)</label>
+                  <input type="number" id="cfgRicT2" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">FS (Fator Sensibilidade)</label>
+                  <input type="number" id="cfgFsT2" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+              </div>
+              <div class="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <span class="text-xs font-bold text-teal-800">Almoço (10:00 às 14:59)</span>
+                <div>
+                  <label class="block text-[10px] text-slate-400">RIC (1U para X g carb)</label>
+                  <input type="number" id="cfgRicT3" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">FS (Fator Sensibilidade)</label>
+                  <input type="number" id="cfgFsT3" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+              </div>
+              <div class="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <span class="text-xs font-bold text-teal-800">Tarde (15:00 às 18:59)</span>
+                <div>
+                  <label class="block text-[10px] text-slate-400">RIC (1U para X g carb)</label>
+                  <input type="number" id="cfgRicT4" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">FS (Fator Sensibilidade)</label>
+                  <input type="number" id="cfgFsT4" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+              </div>
+              <div class="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <span class="text-xs font-bold text-teal-800">Noite (19:00 às 23:59)</span>
+                <div>
+                  <label class="block text-[10px] text-slate-400">RIC (1U para X g carb)</label>
+                  <input type="number" id="cfgRicT5" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">FS (Fator Sensibilidade)</label>
+                  <input type="number" id="cfgFsT5" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 4: Reminders Configuration -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-700 border-b border-slate-200 pb-2">Horários de Lembretes Fixos</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label class="block text-[10px] text-slate-400">Jejum</label>
+                <input type="text" id="cfgRemFasting" class="w-full bg-white border border-slate-300 rounded p-1 text-xs font-mono text-center">
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400">Almoço</label>
+                <input type="text" id="cfgRemLunch" class="w-full bg-white border border-slate-300 rounded p-1 text-xs font-mono text-center">
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400">Jantar</label>
+                <input type="text" id="cfgRemDinner" class="w-full bg-white border border-slate-300 rounded p-1 text-xs font-mono text-center">
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400">Dormir</label>
+                <input type="text" id="cfgRemBedtime" class="w-full bg-white border border-slate-300 rounded p-1 text-xs font-mono text-center">
+              </div>
+            </div>
+          </div>
+
+          <button onclick="saveConfigurations()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-xl transition shadow-sm">
+            Salvar Configurações
+          </button>
+        </div>
+      </div>
+      
+      <!-- Componente Global de Alerta (Movido para fora das abas para sempre aparecer) -->
+      <div id="safetyAlertBanner" class="hidden bg-rose-50 border-2 border-rose-200 p-4 rounded-xl flex items-start space-x-3 shadow-sm z-[9999]">
+        <div class="text-rose-600 text-2xl" id="safetyAlertIcon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+        <div class="flex-1">
+          <h4 class="font-bold text-rose-800 text-sm" id="safetyAlertTitle">Alerta</h4>
+          <p class="text-xs text-rose-700 mt-1" id="safetyAlertDesc">Mensagem</p>
+        </div>
+        <button onclick="document.getElementById('safetyAlertBanner').classList.add('hidden')" class="text-rose-400 hover:text-rose-600">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bg-white border-t border-slate-200 fixed bottom-0 left-0 right-0 z-50 shadow-lg">
+      <div class="max-w-md mx-auto flex justify-around py-2.5 px-2">
+        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="flex flex-col items-center space-y-0.5 text-teal-600 font-semibold text-xs flex-1">
+          <i class="fa-solid fa-house text-lg"></i>
+          <span>Início</span>
+        </button>
+        <button onclick="switchTab('register')" id="nav-register" class="flex flex-col items-center space-y-0.5 text-slate-400 hover:text-teal-600 text-xs flex-1">
+          <i class="fa-solid fa-utensils text-lg"></i>
+          <span>Contar</span>
+        </button>
+        <button onclick="switchTab('sheet')" id="nav-sheet" class="flex flex-col items-center space-y-0.5 text-slate-400 hover:text-teal-600 text-xs flex-1">
+          <i class="fa-solid fa-table-cells text-lg"></i>
+          <span>Planilha</span>
+        </button>
+        <button onclick="switchTab('reminders')" id="nav-reminders" class="flex flex-col items-center space-y-0.5 text-slate-400 hover:text-teal-600 text-xs flex-1">
+          <i class="fa-solid fa-bell text-lg"></i>
+          <span>Alertas</span>
+        </button>
+        <button onclick="switchTab('config')" id="nav-config" class="flex flex-col items-center space-y-0.5 text-slate-400 hover:text-teal-600 text-xs flex-1">
+          <i class="fa-solid fa-user-doctor text-lg"></i>
+          <span>Painel</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    // Chaves Internas e Ocultas da Interface (Configuração Fixa)
+    const GEMINI_API_KEY = "";
+    const GOOGLE_SHEETS_WEBHOOK = "https://script.google.com/macros/s/AKfycbwC05ZSg1unA6ATn3a4A1BtdKhNBC60EoIP4Xa5QBJV96ilQdnjyVFSjQDCaZcRVlk/exec";
+
+    // Configurações do Firebase fornecidas pelo usuário
+    const firebaseConfig = {
+      apiKey: "AIzaSyBG-n1EkI6RZaZUrx1Mpy7vC2X3hjrsZ3Q",
+      authDomain: "controle-suzi.firebaseapp.com",
+      projectId: "controle-suzi",
+      storageBucket: "controle-suzi.firebasestorage.app",
+      messagingSenderId: "187327876567",
+      appId: "1:187327876567:web:ef8d7cb4595fb260718f92",
+      measurementId: "G-7QEQQF2LGH"
+    };
+
+    const appId = 'suzimara-carbs-app';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let isOfflineFallbackActive = false;
+
+    // Definições iniciais padrão
+    const defaultSettings = {
+      patientName: "Suzimara Ramos",
+      targetGlycemia: 100,
+      googleSheetsUrl: "https://script.google.com/macros/s/AKfycbwC05ZSg1unA6ATn3a4A1BtdKhNBC60EoIP4Xa5QBJV96ilQdnjyVFSjQDCaZcRVlk/exec",
+      geminiApiKey: "",
+      basal: {
+        morning: { dose: 18, time: "07:00" },
+        night: { dose: 5, time: "21:00" }
+      },
+      timeframes: [
+        { id: 1, label: "Madrugada (00h às 05h59)", start: "00:00", end: "05:59", ric: 10, fs: 50 },
+        { id: 2, label: "Manhã (06h às 09h59)", start: "06:00", end: "09:59", ric: 5, fs: 40 },
+        { id: 3, label: "Almoço (10h às 14h59)", start: "10:00", end: "14:59", ric: 6, fs: 45 },
+        { id: 4, label: "Tarde (15h às 18h59)", start: "15:00", end: "18:59", ric: 8, fs: 50 },
+        { id: 5, label: "Noite (19h às 23h59)", start: "19:00", end: "23:59", ric: 8, fs: 50 }
+      ],
+      reminders: {
+        fasting: "07:00",
+        preLunch: "12:00",
+        preDinner: "19:00",
+        bedtime: "22:00"
+      }
+    };
+
+    window.localSettings = { ...defaultSettings };
+    window.listLogs = [];
+
+    function initFirebaseAndAuth() {
+      if (typeof firebase === 'undefined') {
+        console.warn("SDK do Firebase não pôde ser carregado. Iniciando em modo offline.");
+        setupFallbackOffline();
+        return;
+      }
+
+      try {
+        // Inicializa o Firebase
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        db = firebase.firestore();
+        auth = firebase.auth();
+
+        // Monitor de Conexão Firebase
+        auth.onAuthStateChanged(async (user) => {
+          if (user) {
+            currentUser = user;
+            document.getElementById("screen-login").classList.add("hidden");
+            document.getElementById("app-shell").classList.remove("hidden");
+
+            // Listener de Configurações
+            const settingsRef = db.collection('artifacts').doc(appId).collection('public').doc('settings');
+            settingsRef.onSnapshot((docSnap) => {
+              if (docSnap.exists) {
+                window.localSettings = docSnap.data();
+              } else {
+                settingsRef.set(defaultSettings).catch(() => {});
+                window.localSettings = defaultSettings;
+              }
+              window.applySettingsToUI();
+              updateConnectionBadge("online");
+            }, () => {
+              setupFallbackOffline();
+            });
+
+            // Listener de Logs
+            const logsCollection = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('logs');
+            logsCollection.orderBy("timestamp", "desc").onSnapshot((querySnapshot) => {
+              window.listLogs = [];
+              querySnapshot.forEach((doc) => {
+                window.listLogs.push({ id: doc.id, ...doc.data() });
+              });
+              window.renderLogs();
+              updateStatsAndBasals();
+              updateConnectionBadge("online");
+            }, () => {
+              setupFallbackOffline();
+            });
+
+          } else {
+            document.getElementById("screen-login").classList.remove("hidden");
+            document.getElementById("app-shell").classList.add("hidden");
+          }
+        });
+
+        // Configuração de Eventos dos Botões de Entrada/Saída
+        document.getElementById("btnLoginGoogle").addEventListener("click", () => {
+          const provider = new firebase.auth.GoogleAuthProvider();
+          auth.signInWithPopup(provider).catch((err) => {
+            console.warn("Erro no Login do Google, ativando offline de segurança:", err);
+            setupFallbackOffline();
+          });
+        });
+
+        document.getElementById("btnLogout").addEventListener("click", () => {
+          auth.signOut().then(() => {
+            document.getElementById("screen-login").classList.remove("hidden");
+            document.getElementById("app-shell").classList.add("hidden");
+          });
+        });
+
+        // Ativa o botão de "Usar Modo Offline"
+        document.getElementById("btnBypassLogin").addEventListener("click", () => {
+          setupFallbackOffline();
+        });
+
+      } catch (err) {
+        console.warn("Falha no carregamento inicial do Firebase. Modo offline ativo.", err);
+        setupFallbackOffline();
+      }
+    }
+
+    // Dá a ignição no aplicativo assim que a tela carregar
+    window.addEventListener('DOMContentLoaded', () => {
+      initFirebaseAndAuth();
+    });
+
+    function updateConnectionBadge(status) {
+      const dot = document.getElementById("statusDot");
+      const text = document.getElementById("syncText");
+      if (status === "online") {
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        text.innerHTML = '<i class="fa-solid fa-cloud"></i> Conectado com o Google';
+        isOfflineFallbackActive = false;
+      } else {
+        dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-none";
+        text.innerHTML = '<i class="fa-solid fa-database text-[10px]"></i> Modo Local Offline';
+        isOfflineFallbackActive = true;
+      }
+    }
+
+    function setupFallbackOffline() {
+      updateConnectionBadge("offline");
+      document.getElementById("screen-login").classList.add("hidden");
+      document.getElementById("app-shell").classList.remove("hidden");
+      
+      const storedSettings = localStorage.getItem("carbs_app_settings");
+      if (storedSettings) {
+        window.localSettings = JSON.parse(storedSettings);
+      } else {
+        window.localSettings = defaultSettings;
+      }
+      window.applySettingsToUI();
+
+      const storedLogs = localStorage.getItem("carbs_app_logs");
+      if (storedLogs) {
+        window.listLogs = JSON.parse(storedLogs);
+      } else {
+        window.listLogs = [];
+      }
+      window.renderLogs();
+      updateStatsAndBasals();
+    }
+
+    window.applySettingsToUI = function() {
+      document.getElementById("headerPatientName").innerText = window.localSettings.patientName;
+      document.getElementById("headerTargetGlycemia").innerText = window.localSettings.targetGlycemia;
+
+      document.getElementById("cfgPatientName").value = window.localSettings.patientName;
+      document.getElementById("cfgTargetGlycemia").value = window.localSettings.targetGlycemia;
+
+      document.getElementById("cfgBasalMorningDose").value = window.localSettings.basal.morning.dose;
+      document.getElementById("cfgBasalMorningTime").value = window.localSettings.basal.morning.time;
+      document.getElementById("cfgBasalNightDose").value = window.localSettings.basal.night.dose;
+      document.getElementById("cfgBasalNightTime").value = window.localSettings.basal.night.time;
+
+      document.getElementById("labelBasalMorning").innerText = `${window.localSettings.basal.morning.dose} Unidades (${window.localSettings.basal.morning.time})`;
+      document.getElementById("labelBasalNight").innerText = `${window.localSettings.basal.night.dose} Unidades (${window.localSettings.basal.night.time})`;
+
+      document.getElementById("cfgRicT1").value = window.localSettings.timeframes[0].ric;
+      document.getElementById("cfgFsT1").value = window.localSettings.timeframes[0].fs;
+      document.getElementById("cfgRicT2").value = window.localSettings.timeframes[1].ric;
+      document.getElementById("cfgFsT2").value = window.localSettings.timeframes[1].fs;
+      document.getElementById("cfgRicT3").value = window.localSettings.timeframes[2].ric;
+      document.getElementById("cfgFsT3").value = window.localSettings.timeframes[2].fs;
+      document.getElementById("cfgRicT4").value = window.localSettings.timeframes[3].ric;
+      document.getElementById("cfgFsT4").value = window.localSettings.timeframes[3].fs;
+      document.getElementById("cfgRicT5").value = window.localSettings.timeframes[4].ric;
+      document.getElementById("cfgFsT5").value = window.localSettings.timeframes[4].fs;
+
+      document.getElementById("remTimeFasting").innerText = window.localSettings.reminders.fasting;
+      document.getElementById("remTimePreLunch").innerText = window.localSettings.reminders.preLunch;
+      document.getElementById("remTimePreDinner").innerText = window.localSettings.reminders.preDinner;
+      document.getElementById("remTimeBedtime").innerText = window.localSettings.reminders.bedtime;
+      document.getElementById("remTimeGlarginaMorning").innerText = `${window.localSettings.basal.morning.time} (${window.localSettings.basal.morning.dose}U)`;
+      document.getElementById("remTimeGlarginaNight").innerText = `${window.localSettings.basal.night.time} (${window.localSettings.basal.night.dose}U)`;
+
+      document.getElementById("cfgRemFasting").value = window.localSettings.reminders.fasting;
+      document.getElementById("cfgRemLunch").value = window.localSettings.reminders.preLunch;
+      document.getElementById("cfgRemDinner").value = window.localSettings.reminders.preDinner;
+      document.getElementById("cfgRemBedtime").value = window.localSettings.reminders.bedtime;
+
+      window.updateNextBasalCard();
+    };
+
+    window.saveConfigurations = async function() {
+      const updated = {
+        patientName: document.getElementById("cfgPatientName").value,
+        targetGlycemia: parseInt(document.getElementById("cfgTargetGlycemia").value) || 100,
+        basal: {
+          morning: { 
+            dose: parseFloat(document.getElementById("cfgBasalMorningDose").value) || 18, 
+            time: document.getElementById("cfgBasalMorningTime").value 
+          },
+          night: { 
+            dose: parseFloat(document.getElementById("cfgBasalNightDose").value) || 4, 
+            time: document.getElementById("cfgBasalNightTime").value 
+          }
+        },
+        timeframes: [
+          { id: 1, label: "Madrugada (00h às 05h59)", start: "00:00", end: "05:59", ric: parseFloat(document.getElementById("cfgRicT1").value), fs: parseFloat(document.getElementById("cfgFsT1").value) },
+          { id: 2, label: "Manhã (06h às 09h59)", start: "06:00", end: "09:59", ric: parseFloat(document.getElementById("cfgRicT2").value), fs: parseFloat(document.getElementById("cfgFsT2").value) },
+          { id: 3, label: "Almoço (10h às 14h59)", start: "10:00", end: "14:59", ric: parseFloat(document.getElementById("cfgRicT3").value), fs: parseFloat(document.getElementById("cfgFsT3").value) },
+          { id: 4, label: "Tarde (15h às 18h59)", start: "15:00", end: "18:59", ric: parseFloat(document.getElementById("cfgRicT4").value), fs: parseFloat(document.getElementById("cfgFsT4").value) },
+          { id: 5, label: "Noite (19h às 23h59)", start: "19:00", end: "23:59", ric: parseFloat(document.getElementById("cfgRicT5").value), fs: parseFloat(document.getElementById("cfgFsT5").value) }
+        ],
+        reminders: {
+          fasting: document.getElementById("cfgRemFasting").value,
+          preLunch: document.getElementById("cfgRemLunch").value,
+          preDinner: document.getElementById("cfgRemDinner").value,
+          bedtime: document.getElementById("cfgRemBedtime").value
+        }
+      };
+
+      try {
+        if (db && currentUser && !isOfflineFallbackActive) {
+          await db.collection('artifacts').doc(appId).collection('public').doc('settings').set(updated);
+        } else {
+          localStorage.setItem("carbs_app_settings", JSON.stringify(updated));
+          window.localSettings = updated;
+          window.applySettingsToUI();
+        }
+        showCustomAlert("Sucesso", "Configurações profissionais salvas!", "success");
+        switchTab('dashboard');
+      } catch (err) {
+        localStorage.setItem("carbs_app_settings", JSON.stringify(updated));
+        window.localSettings = updated;
+        window.applySettingsToUI();
+        showCustomAlert("Sucesso (Local)", "Configurações salvas no dispositivo.", "success");
+        switchTab('dashboard');
+      }
+    };
+
+    window.updateNextBasalCard = function() {
+      if (!window.localSettings || !window.localSettings.basal) return;
+      const now = new Date();
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      
+      const morningStr = window.localSettings.basal.morning.time || "07:00";
+      const nightStr = window.localSettings.basal.night.time || "21:00";
+      
+      const [mH, mM] = morningStr.split(':').map(Number);
+      const [nH, nM] = nightStr.split(':').map(Number);
+      
+      const morningMinutes = mH * 60 + mM;
+      const nightMinutes = nH * 60 + nM;
+      
+      let text = "";
+      if (currentMinutes >= morningMinutes && currentMinutes < nightMinutes) {
+        text = `Glargina Noite: ${window.localSettings.basal.night.dose}U às ${window.localSettings.basal.night.time}`;
+      } else {
+        text = `Glargina Manhã: ${window.localSettings.basal.morning.dose}U às ${window.localSettings.basal.morning.time}`;
+      }
+      const el = document.getElementById("cardNextBasal");
+      if (el) el.innerText = text;
+    };
+
+    function updateStatsAndBasals() {
+      const d = new Date();
+      const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      
+      const todayLogs = window.listLogs.filter(log => {
+        if (!log.date) return false;
+        // Normaliza a data para evitar erros de formatação (ex: 2026-5-19 vs 2026-05-19)
+        const parts = log.date.split('-');
+        if (parts.length === 3) {
+           const normDate = `${parts[0]}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+           return normDate === todayStr;
+        }
+        return log.date === todayStr;
+      });
+
+      const totalCarbs = todayLogs.reduce((acc, log) => acc + (parseFloat(log.carbs) || 0), 0);
+      document.getElementById("cardCarbsToday").innerText = totalCarbs;
+
+      // Filtra apenas registros que não são basal para somar a insulina rápida (Aspart)
+      const rapidLogs = todayLogs.filter(log => log.type !== "basal");
+      const totalApplied = rapidLogs.reduce((acc, log) => acc + (parseFloat(log.appliedDose) || 0), 0);
+      document.getElementById("cardInsulinToday").innerText = totalApplied.toFixed(1);
+
+      // Pega a última glicemia registrada independente do dia
+      const glyLogs = window.listLogs.filter(log => log.glycemia && !isNaN(parseFloat(log.glycemia)) && parseFloat(log.glycemia) > 0);
+      if (glyLogs.length > 0) {
+        document.getElementById("cardLastGlycemia").innerText = glyLogs[0].glycemia;
+      } else {
+        document.getElementById("cardLastGlycemia").innerText = "--";
+      }
+
+      window.updateNextBasalCard();
+
+      const basalLogsMorning = todayLogs.some(log => log.type === "basal" && log.notes.includes("Manhã"));
+      const basalLogsNight = todayLogs.some(log => log.type === "basal" && log.notes.includes("Noite"));
+
+      const btnMorning = document.getElementById("btnBasalMorning");
+      if (basalLogsMorning) {
+        btnMorning.className = "bg-slate-300 text-slate-500 text-xs px-3 py-2 rounded-lg font-bold cursor-not-allowed";
+        btnMorning.disabled = true;
+        btnMorning.innerText = "Já Aplicado";
+      } else {
+        btnMorning.className = "bg-teal-600 text-white text-xs px-3 py-2 rounded-lg font-bold hover:bg-teal-700";
+        btnMorning.disabled = false;
+        btnMorning.innerText = "Registrar Aplicação";
+      }
+
+      const btnNight = document.getElementById("btnBasalNight");
+      if (basalLogsNight) {
+        btnNight.className = "bg-slate-300 text-slate-500 text-xs px-3 py-2 rounded-lg font-bold cursor-not-allowed";
+        btnNight.disabled = true;
+        btnNight.innerText = "Já Aplicado";
+      } else {
+        btnNight.className = "bg-teal-600 text-white text-xs px-3 py-2 rounded-lg font-bold hover:bg-teal-700";
+        btnNight.disabled = false;
+        btnNight.innerText = "Registrar Aplicação";
+      }
+    }
+
+    window.sendToGoogleSheets = async function(logData) {
+      const url = GOOGLE_SHEETS_WEBHOOK;
+      if (!url) {
+        console.warn("Sem link de integração com planilha Google Sheets configurado.");
+        return;
+      }
+
+      const payload = {
+        data: logData.date,
+        horario: logData.time,
+        tipo: logData.type,
+        glicemiaAtual: logData.glycemia,
+        alimentos: logData.items,
+        formaEntrada: logData.entryMode || "texto",
+        carboidratos: logData.carbs,
+        fonte: logData.source,
+        ric: logData.ricUsed,
+        fs: logData.fsUsed,
+        doseCarbo: logData.calculatedCarbDose,
+        doseCorrecao: logData.calculatedCorrectionDose,
+        doseTotal: logData.totalSuggestedDose,
+        doseAplicada: logData.appliedDose,
+        glicemia2h: logData.glycemiaPost,
+        sintomas: logData.symptoms,
+        atividadeFisica: logData.exercise,
+        obsPaciente: logData.notes,
+        obsNutri: logData.profNotes
+      };
+
+      try {
+        await fetch(url, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        console.log("Log sincronizado em tempo real com a planilha do Google Drive.");
+      } catch (err) {
+        console.error("Erro na comunicação com a API Google Sheets:", err);
+      }
+    };
+
+    window.logBasal = async function(timeOfDay) {
+      const d = new Date();
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const timeStr = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      
+      const isMorning = timeOfDay === "morning";
+      const dose = isMorning ? window.localSettings.basal.morning.dose : window.localSettings.basal.night.dose;
+      const hourSet = isMorning ? window.localSettings.basal.morning.time : window.localSettings.basal.night.time;
+
+      const newLog = {
+        date: dateStr,
+        time: timeStr,
+        timestamp: d.toISOString(),
+        type: "basal",
+        glycemia: "",
+        items: "-",
+        entryMode: "manual",
+        carbs: 0,
+        source: "-",
+        ricUsed: "-",
+        fsUsed: "-",
+        calculatedCarbDose: 0,
+        calculatedCorrectionDose: 0,
+        totalSuggestedDose: 0,
+        appliedDose: dose,
+        glycemiaPost: "",
+        symptoms: "-",
+        exercise: "-",
+        notes: `Aplicação da Glargina (${isMorning ? 'Manhã' : 'Noite'}) às ${hourSet}.`,
+        profNotes: "-"
+      };
+
+      try {
+        if (db && currentUser && !isOfflineFallbackActive) {
+          const logsCollection = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('logs');
+          await logsCollection.add(newLog);
+        } else {
+          newLog.id = crypto.randomUUID();
+          window.listLogs.unshift(newLog);
+          localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+          window.renderLogs();
+          updateStatsAndBasals(); // Força a atualização imediata dos cards
+        }
+
+        window.sendToGoogleSheets(newLog);
+        triggerPostPrandialReminder();
+        showCustomAlert("Salvo com Sucesso!", "Refeição registrada. Lembrete de 2 horas ativo!", "success");
+        resetMealForm();
+        switchTab('dashboard');
+      } catch (err) {
+        newLog.id = crypto.randomUUID();
+        window.listLogs.unshift(newLog);
+        localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        window.renderLogs();
+        updateStatsAndBasals(); // Força a atualização imediata dos cards
+        
+        window.sendToGoogleSheets(newLog);
+        triggerPostPrandialReminder();
+        showCustomAlert("Salvo Localmente", "Sua refeição foi gravada offline no dispositivo.", "success");
+        resetMealForm();
+        switchTab('dashboard');
+      }
+    }
+
+    function resetMealForm() {
+      document.getElementById("inputGlycemia").value = "";
+      document.getElementById("manualText").value = "";
+      document.getElementById("audioTranscription").value = "";
+      document.getElementById("inputAppliedDose").value = "";
+      document.getElementById("inputSymptoms").value = "";
+      document.getElementById("inputExercise").value = "";
+      clearPhotoSelection();
+      document.getElementById("section-carb-results").classList.add("hidden");
+    }
+
+    let countdownInterval;
+    function triggerPostPrandialReminder() {
+      const duration = 2 * 60 * 60 * 1000;
+      const targetTime = Date.now() + duration;
+
+      document.getElementById("postPrandialAlertBox").classList.remove("hidden");
+
+      if (countdownInterval) clearInterval(countdownInterval);
+
+      countdownInterval = setInterval(() => {
+        const distance = targetTime - Date.now();
+
+        if (distance < 0) {
+          clearInterval(countdownInterval);
+          document.getElementById("postPrandialCountdown").innerText = "00:00:00";
+          showCustomAlert("⏰ Medição de Glicemia!", "Se passaram 2 horas desde sua refeição. Meça sua glicemia capilar!", "info");
+          playAlarmSound();
+        } else {
+          const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+          const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+          const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+
+          document.getElementById("postPrandialCountdown").innerText = 
+            `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        }
+      }, 1000);
+    }
+
+    function playAlarmSound() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+        osc.start();
+        setTimeout(() => osc.stop(), 500);
+      } catch (err) {}
+    }
+
+    // --- FUNÇÕES DE UI RESTAURADAS --- //
+
+    window.showCustomAlert = function(title, message, type = "info") {
+      const banner = document.getElementById("safetyAlertBanner");
+      const titleEl = document.getElementById("safetyAlertTitle");
+      const descEl = document.getElementById("safetyAlertDesc");
+      const iconEl = document.getElementById("safetyAlertIcon");
+
+      if (!banner) return;
+
+      titleEl.innerText = title;
+      descEl.innerText = message;
+
+      // Reseta as classes de cor e estilo base
+      banner.className = "fixed top-4 right-4 w-11/12 sm:w-96 p-4 rounded-xl flex items-start space-x-3 shadow-lg z-[9999] transition-all duration-300";
+      
+      if (type === "success") {
+        banner.classList.add("bg-emerald-50", "border-2", "border-emerald-200");
+        titleEl.classList.add("text-emerald-800");
+        descEl.className = "text-xs mt-1 text-emerald-700";
+        iconEl.innerHTML = '<i class="fa-solid fa-check-circle text-emerald-600"></i>';
+      } else if (type === "error") {
+        banner.classList.add("bg-rose-50", "border-2", "border-rose-200");
+        titleEl.classList.add("text-rose-800");
+        descEl.className = "text-xs mt-1 text-rose-700";
+        iconEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-rose-600"></i>';
+      } else {
+        banner.classList.add("bg-indigo-50", "border-2", "border-indigo-200");
+        titleEl.classList.add("text-indigo-800");
+        descEl.className = "text-xs mt-1 text-indigo-700";
+        iconEl.innerHTML = '<i class="fa-solid fa-circle-info text-indigo-600"></i>';
+      }
+
+      banner.classList.remove("hidden");
+
+      setTimeout(() => {
+        banner.classList.add("hidden");
+      }, 4000);
+    };
+
+    window.switchTab = function(tabId) {
+      const tabs = ["dashboard", "register", "sheet", "reminders", "config"];
+      tabs.forEach(t => {
+        const view = document.getElementById(`view-${t}`);
+        const nav = document.getElementById(`nav-${t}`);
+        if (view) view.classList.add("hidden");
+        if (nav) {
+          nav.classList.remove("text-teal-600");
+          nav.classList.add("text-slate-400");
+        }
+      });
+      
+      const activeView = document.getElementById(`view-${tabId}`);
+      const activeNav = document.getElementById(`nav-${tabId}`);
+      if (activeView) activeView.classList.remove("hidden");
+      if (activeNav) {
+        activeNav.classList.remove("text-slate-400");
+        activeNav.classList.add("text-teal-600");
+      }
+    };
+
+    window.clearPhotoSelection = function() {
+      const input = document.getElementById("inputPhoto");
+      const previewContainer = document.getElementById("photoPreviewContainer");
+      const preview = document.getElementById("photoPreview");
+      if (input) input.value = "";
+      if (preview) preview.src = "";
+      if (previewContainer) previewContainer.classList.add("hidden");
+    };
+
+    window.setInputMode = function(mode) {
+      document.getElementById("container-audio").classList.add("hidden");
+      document.getElementById("container-photo").classList.add("hidden");
+      document.getElementById("container-text").classList.add("hidden");
+      
+      document.getElementById("btnModeAudio").classList.replace("border-teal-600", "border-slate-200");
+      document.getElementById("btnModeAudio").classList.replace("bg-teal-50", "bg-transparent");
+      document.getElementById("btnModeAudio").classList.replace("text-teal-700", "text-slate-600");
+      
+      document.getElementById("btnModePhoto").classList.replace("border-teal-600", "border-slate-200");
+      document.getElementById("btnModePhoto").classList.replace("bg-teal-50", "bg-transparent");
+      document.getElementById("btnModePhoto").classList.replace("text-teal-700", "text-slate-600");
+      
+      document.getElementById("btnModeText").classList.replace("border-teal-600", "border-slate-200");
+      document.getElementById("btnModeText").classList.replace("bg-teal-50", "bg-transparent");
+      document.getElementById("btnModeText").classList.replace("text-teal-700", "text-slate-600");
+
+      if (mode === 'audio') {
+        document.getElementById("container-audio").classList.remove("hidden");
+        document.getElementById("btnModeAudio").classList.replace("border-slate-200", "border-teal-600");
+        document.getElementById("btnModeAudio").classList.replace("bg-transparent", "bg-teal-50");
+        document.getElementById("btnModeAudio").classList.replace("text-slate-600", "text-teal-700");
+      } else if (mode === 'photo') {
+        document.getElementById("container-photo").classList.remove("hidden");
+        document.getElementById("btnModePhoto").classList.replace("border-slate-200", "border-teal-600");
+        document.getElementById("btnModePhoto").classList.replace("bg-transparent", "bg-teal-50");
+        document.getElementById("btnModePhoto").classList.replace("text-slate-600", "text-teal-700");
+      } else if (mode === 'text') {
+        document.getElementById("container-text").classList.remove("hidden");
+        document.getElementById("btnModeText").classList.replace("border-slate-200", "border-teal-600");
+        document.getElementById("btnModeText").classList.replace("bg-transparent", "bg-teal-50");
+        document.getElementById("btnModeText").classList.replace("text-slate-600", "text-teal-700");
+      }
+      
+      // Armazena o modo ativo globalmente
+      window.activeInputMode = mode;
+    };
+
+    // --- VARIÁVEIS DE ESTADO E LÓGICA CORE RESTAURADA ---
+    window.activeInputMode = 'text';
+    window.selectedFileBase64 = null;
+    window.currentMealData = { carbs: 0, items: "-", source: "-", ricUsed: "-", fsUsed: "-", doseCarb: 0, doseCorrection: 0, doseTotal: 0 };
+    window.recognition = null;
+    window.isRecording = false;
+
+    // Configuração do Gravador de Voz
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      window.recognition = new SpeechRec();
+      window.recognition.lang = 'pt-BR';
+      window.recognition.continuous = false;
+      window.recognition.interimResults = false;
+
+      window.recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        document.getElementById("audioTranscription").value = transcript;
+      };
+      window.recognition.onend = () => {
+        window.isRecording = false;
+        document.getElementById("micIcon").className = "fa-solid fa-microphone text-2xl";
+        const btnRec = document.getElementById("btnRecord");
+        if(btnRec) btnRec.classList.remove("animate-pulse", "bg-rose-800");
+        document.getElementById("recordStatus").innerText = "Parado";
+      };
+      window.recognition.onerror = (event) => {
+        console.error("Erro no áudio", event);
+        showCustomAlert("Erro no Microfone", "Não foi possível captar o áudio.", "error");
+      };
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const btnRecord = document.getElementById("btnRecord");
+      if (btnRecord && window.recognition) {
+        btnRecord.addEventListener("click", () => {
+          if (window.isRecording) {
+            window.recognition.stop();
+          } else {
+            window.recognition.start();
+            window.isRecording = true;
+            document.getElementById("micIcon").className = "fa-solid fa-stop text-2xl";
+            btnRecord.classList.add("animate-pulse", "bg-rose-800");
+            document.getElementById("recordStatus").innerText = "Gravando...";
+          }
+        });
+      }
+    });
+
+    window.previewSelectedImage = function(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        document.getElementById('photoPreview').src = e.target.result;
+        document.getElementById('photoPreviewContainer').classList.remove('hidden');
+        window.selectedFileBase64 = e.target.result.split(',')[1];
+      };
+      reader.readAsDataURL(file);
+    };
+
+    window.estimateCarbohydrates = async function() {
+      const btn = event.currentTarget;
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Analisando...';
+      btn.disabled = true;
+
+      let userPrompt = "";
+      if (window.activeInputMode === 'text') userPrompt = document.getElementById("manualText").value;
+      else if (window.activeInputMode === 'audio') userPrompt = document.getElementById("audioTranscription").value;
+      
+      if (window.activeInputMode !== 'photo' && !userPrompt.trim()) {
+        showCustomAlert("Atenção", "Por favor, descreva ou fale os alimentos.", "error");
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+        return;
+      }
+      if (window.activeInputMode === 'photo' && !window.selectedFileBase64) {
+        showCustomAlert("Atenção", "Por favor, selecione uma imagem do prato ou embalagem.", "error");
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+        return;
+      }
+
+      try {
+        const apiKey = GEMINI_API_KEY;
+        
+        // NOVO COMANDO MESTRE BLINDADO (SAFETY GUARDRAILS)
+        const sysInstruction = `Você é um nutricionista clínico calculando carboidratos estritos (TACO/TBCA/Rótulos) para dosagem de insulina de um paciente Diabético Tipo 1. ERROS NESTE CÁLCULO SÃO FATAIS.
+REGRAS DE SEGURANÇA CRÍTICA:
+1. LEI DA FÍSICA E PROPORÇÃO: É fisicamente impossível um alimento ter mais carboidratos (g) do que o seu peso total (g). Se o usuário disser "28g de chocolate", os carboidratos NUNCA podem ultrapassar 28g. Faça a regra de três correta (ex: se 100g tem 60g de carbo, 28g terá ~16.8g).
+2. RÓTULOS EM FOTOS: Se a foto contiver uma embalagem ou tabela nutricional, LEIA OS NÚMEROS IMPRESSOS. Encontre a "Porção" e os "Carboidratos". Faça a proporção exata para a quantidade consumida.
+3. ALERTA DE INCERTEZA: Se não tiver certeza absoluta das gramas, defina "confidence" como "baixa".
+
+Retorne EXCLUSIVAMENTE um objeto JSON válido, sem markdown (\`\`\`json). Nenhuma palavra antes ou depois.
+Estrutura EXATA exigida: { "items": [{ "name": "Nome", "amount": "Porção consumida (ex: 28g)", "carbs": 0, "source": "TACO ou Rótulo" }], "totalCarbs": 0, "confidence": "alta" ou "baixa" }`;
+
+        const requestBody = {
+          systemInstruction: { parts: [{ text: sysInstruction }] },
+          contents: [{ parts: [{ text: "Refeição informada: " + (userPrompt || "Analise a imagem da embalagem, prato ou tabela nutricional e calcule os carboidratos totais.") }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        };
+
+        if (window.activeInputMode === "photo" && window.selectedFileBase64) {
+          requestBody.contents[0].parts.push({
+            inlineData: { mimeType: "image/jpeg", data: window.selectedFileBase64 }
+          });
+        }
+
+        // Fetch using the dynamically injected key from the environment
+        const fetchUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        const response = await fetch(fetchUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody)
+        });
+
+        const data = await response.json();
+        
+        if (!response.ok || data.error) {
+           throw new Error(data.error?.message || "Servidor do Google recusou a conexão.");
+        }
+
+        let aiText = data.candidates[0].content.parts[0].text;
+        const result = JSON.parse(aiText);
+
+        window.currentMealData.items = result.items.map(i => `${i.amount} ${i.name}`).join(", ");
+        window.currentMealData.carbs = result.totalCarbs;
+        window.currentMealData.source = result.items.length > 0 ? result.items[0].source : "Estimativa";
+
+        document.getElementById("inputManualTotalCarbs").value = result.totalCarbs;
+        
+        const tbody = document.getElementById("carbItemsTable");
+        tbody.innerHTML = "";
+        result.items.forEach(item => {
+          tbody.innerHTML += `
+            <tr>
+              <td class="p-3">${item.name}</td>
+              <td class="p-3">${item.amount}</td>
+              <td class="p-3 text-right font-bold">${item.carbs}</td>
+              <td class="p-3 text-right text-xs text-slate-500">${item.source}</td>
+            </tr>
+          `;
+        });
+        
+        document.getElementById("calcTotalCarbs").innerText = result.totalCarbs;
+        document.getElementById("section-carb-results").classList.remove("hidden");
+        
+        if (result.confidence !== "alta") {
+          document.getElementById("confidenceAlert").classList.remove("hidden");
+          showCustomAlert("Atenção à Estimativa", "A Inteligência Artificial não tem certeza absoluta sobre o peso. Verifique a tabela antes de aplicar a insulina.", "error");
+        } else {
+          document.getElementById("confidenceAlert").classList.add("hidden");
+          showCustomAlert("Sucesso", "Análise nutricional concluída com sucesso!", "success");
+        }
+
+        window.recalculateDoses();
+
+      } catch (err) {
+        console.error("Erro na estimativa", err);
+        showCustomAlert("Erro na IA", "Não foi possível estimar. Digite os carboidratos manualmente.", "error");
+        document.getElementById("section-carb-results").classList.remove("hidden");
+        document.getElementById("inputManualTotalCarbs").value = 0;
+        window.recalculateDoses();
+      } finally {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+      }
+    };
+
+    window.recalculateDoses = function() {
+      const manualCarbs = parseFloat(document.getElementById("inputManualTotalCarbs").value) || 0;
+      const currentGlycemia = parseFloat(document.getElementById("inputGlycemia").value) || 0;
+      const targetGlycemia = window.localSettings.targetGlycemia;
+      
+      window.currentMealData.carbs = manualCarbs;
+
+      const d = new Date();
+      const currentMinutes = d.getHours() * 60 + d.getMinutes();
+      
+      let activeFrame = window.localSettings.timeframes[0];
+      for (let frame of window.localSettings.timeframes) {
+        const [startH, startM] = frame.start.split(':').map(Number);
+        const [endH, endM] = frame.end.split(':').map(Number);
+        const startMin = startH * 60 + startM;
+        const endMin = endH * 60 + endM;
+        if (currentMinutes >= startMin && currentMinutes <= endMin) {
+          activeFrame = frame;
+          break;
+        }
+      }
+
+      document.getElementById("labelActiveTimeframe").innerText = activeFrame.label;
+      window.currentMealData.ricUsed = activeFrame.ric;
+      window.currentMealData.fsUsed = activeFrame.fs;
+      
+      const doseCarb = manualCarbs / activeFrame.ric;
+      window.currentMealData.doseCarb = doseCarb;
+      document.getElementById("formulaCarb").innerText = manualCarbs;
+      document.getElementById("formulaRIC").innerText = activeFrame.ric;
+      document.getElementById("calcDoseCarb").innerText = doseCarb.toFixed(1) + " UI";
+
+      let doseCorrection = 0;
+      document.getElementById("formulaCurrentGlic").innerText = currentGlycemia || "--";
+      document.getElementById("formulaTargetGlic").innerText = targetGlycemia;
+      document.getElementById("formulaFS").innerText = activeFrame.fs;
+
+      if (currentGlycemia > targetGlycemia) {
+        doseCorrection = (currentGlycemia - targetGlycemia) / activeFrame.fs;
+      } else if (currentGlycemia > 0 && currentGlycemia < 70) {
+         showCustomAlert("Atenção Crítica", "Glicemia de hipoglicemia! Trate imediatamente.", "error");
+      }
+
+      window.currentMealData.doseCorrection = doseCorrection;
+      document.getElementById("calcDoseCorrection").innerText = doseCorrection.toFixed(1) + " UI";
+
+      const totalDose = doseCarb + Math.max(0, doseCorrection);
+      window.currentMealData.doseTotal = totalDose;
+      document.getElementById("calcDoseTotal").innerText = totalDose.toFixed(1) + " UI";
+      document.getElementById("inputAppliedDose").value = totalDose.toFixed(1);
+    };
+
+    window.saveMealLog = async function() {
+      const btn = event.currentTarget || document.querySelector('button[onclick="saveMealLog()"]');
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Salvando...';
+      btn.disabled = true;
+
+      const d = new Date();
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const timeStr = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+      const newLog = {
+        date: dateStr,
+        time: timeStr,
+        timestamp: d.toISOString(),
+        type: "refeição",
+        glycemia: document.getElementById("inputGlycemia").value || "",
+        items: window.currentMealData.items || document.getElementById("manualText").value || "Registro Manual",
+        entryMode: window.activeInputMode,
+        carbs: window.currentMealData.carbs,
+        source: window.currentMealData.source,
+        ricUsed: window.currentMealData.ricUsed,
+        fsUsed: window.currentMealData.fsUsed,
+        calculatedCarbDose: window.currentMealData.doseCarb.toFixed(1),
+        calculatedCorrectionDose: window.currentMealData.doseCorrection.toFixed(1),
+        totalSuggestedDose: window.currentMealData.doseTotal.toFixed(1),
+        appliedDose: document.getElementById("inputAppliedDose").value || window.currentMealData.doseTotal.toFixed(1),
+        glycemiaPost: "",
+        symptoms: document.getElementById("inputSymptoms").value || "-",
+        exercise: document.getElementById("inputExercise").value || "-",
+        notes: "-",
+        profNotes: "-"
+      };
+
+      try {
+        if (db && currentUser && !(typeof isOfflineFallbackActive !== 'undefined' && isOfflineFallbackActive)) {
+          const logsCollection = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('logs');
+          await logsCollection.add(newLog);
+        } else {
+          newLog.id = crypto.randomUUID();
+          window.listLogs.unshift(newLog);
+          localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+          window.renderLogs();
+          updateStatsAndBasals();
+        }
+
+        window.sendToGoogleSheets(newLog);
+        triggerPostPrandialReminder();
+        showCustomAlert("Salvo com Sucesso!", "Refeição registrada. Lembrete ativo!", "success");
+        resetMealForm();
+        switchTab('dashboard');
+      } catch (err) {
+        newLog.id = crypto.randomUUID();
+        window.listLogs.unshift(newLog);
+        localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        window.renderLogs();
+        updateStatsAndBasals();
+        
+        window.sendToGoogleSheets(newLog);
+        triggerPostPrandialReminder();
+        showCustomAlert("Salvo Localmente", "Gravado offline no dispositivo.", "success");
+        resetMealForm();
+        switchTab('dashboard');
+      } finally {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+      }
+    };
+  </script>
+
+  <script>
+    window.renderLogs = function() {
+      const tableBody = document.getElementById("logsTableBody");
+      tableBody.innerHTML = "";
+
+      if (window.listLogs.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-slate-400">Nenhum registro encontrado.</td></tr>`;
+        return;
+      }
+
+      window.listLogs.forEach((log) => {
+        const dateParts = log.date.split("-");
+        const formattedDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}/${dateParts[0]}` : log.date;
+
+        const row = `
+          <tr class="hover:bg-slate-50 transition duration-75">
+            <td class="p-2 border font-medium text-slate-800">${formattedDate}</td>
+            <td class="p-2 border text-slate-500">${log.time}</td>
+            <td class="p-2 border text-center">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${
+                log.type === 'basal' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'
+              }">${log.type}</span>
+            </td>
+            <td class="p-2 border text-center font-bold text-slate-800 ${log.glycemia && log.glycemia < 70 ? 'text-rose-600 bg-rose-50' : ''}">${log.glycemia || "-"}</td>
+            <td class="p-2 border text-slate-600 truncate max-w-xs" title="${log.items}">${log.items}</td>
+            <td class="p-2 border text-center font-semibold text-slate-700">${log.carbs || 0}</td>
+            <td class="p-2 border text-center text-slate-500 font-mono">${log.ricUsed || "-"}</td>
+            <td class="p-2 border text-center text-slate-500 font-mono">${log.fsUsed || "-"}</td>
+            <td class="p-2 border text-center text-slate-600 font-mono">${log.calculatedCarbDose || "-"}</td>
+            <td class="p-2 border text-center text-slate-600 font-mono">${log.calculatedCorrectionDose || "-"}</td>
+            <td class="p-2 border text-center font-bold text-teal-700 font-mono">${log.totalSuggestedDose || "-"}</td>
+            <td class="p-2 border text-center font-bold text-slate-800 font-mono bg-teal-50/30">${log.appliedDose || "-"}</td>
+            <td class="p-2 border text-center bg-amber-50/10">
+              <input type="number" value="${log.glycemiaPost || ''}" placeholder="Inserir" 
+                class="w-16 bg-transparent hover:bg-white text-center font-bold outline-none rounded border-dashed border-b border-slate-300 py-0.5"
+                onchange="updateGlycemiaPost('${log.id}', this.value)">
+            </td>
+            <td class="p-2 border text-slate-500 truncate max-w-xs" title="${log.notes}">${log.notes || "-"}</td>
+            <td class="p-2 border bg-amber-50/40">
+              <input type="text" value="${log.profNotes || ''}" placeholder="Adicionar feedback..." 
+                class="w-full bg-transparent hover:bg-white text-xs outline-none rounded border-dashed border-b border-slate-300 py-0.5 px-1"
+                onchange="updateProfessionalNotes('${log.id}', this.value)">
+            </td>
+          </tr>
+        `;
+        tableBody.insertAdjacentHTML("beforeend", row);
+      });
+    }
+
+    window.refreshLogs = function() {
+      window.applySettingsToUI && window.applySettingsToUI();
+      window.renderLogs();
+    }
+
+    window.updateGlycemiaPost = async function(logId, val) {
+      const numVal = parseInt(val) || "";
+      const isOfflineMode = (typeof isOfflineFallbackActive !== 'undefined' && isOfflineFallbackActive);
+      
+      const index = window.listLogs.findIndex(l => l.id === logId);
+      if (index !== -1) {
+        window.listLogs[index].glycemiaPost = numVal;
+        window.sendToGoogleSheets(window.listLogs[index]);
+      }
+
+      try {
+        if (db && currentUser && !isOfflineMode) {
+          const logDocRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('logs').doc(logId);
+          await logDocRef.update({ glycemiaPost: numVal });
+        } else {
+          localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        }
+        showCustomAlert("Atualizado", "Glicemia pós-prandial salva!", "success");
+      } catch (err) {
+        localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        window.renderLogs();
+        showCustomAlert("Atualizado Localmente", "Glicemia pós-prandial gravada no aparelho.", "success");
+      }
+    }
+
+    window.updateProfessionalNotes = async function(logId, val) {
+      const isOfflineMode = (typeof isOfflineFallbackActive !== 'undefined' && isOfflineFallbackActive);
+      
+      const index = window.listLogs.findIndex(l => l.id === logId);
+      if (index !== -1) {
+        window.listLogs[index].profNotes = val;
+        window.sendToGoogleSheets(window.listLogs[index]);
+      }
+
+      try {
+        if (db && currentUser && !isOfflineMode) {
+          const logDocRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('logs').doc(logId);
+          await logDocRef.update({ profNotes: val });
+        } else {
+          localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        }
+        showCustomAlert("Comentário Salvo", "Nota da profissional sincronizada!", "success");
+      } catch (err) {
+        localStorage.setItem("carbs_app_logs", JSON.stringify(window.listLogs));
+        window.renderLogs();
+        showCustomAlert("Salvo Localmente", "Comentário gravado no aparelho.", "success");
+      }
+    }
+
+    window.exportToCSV = function() {
+      if (window.listLogs.length === 0) {
+        showCustomAlert("Aviso", "Não há dados para exportar.", "info");
+        return;
+      }
+
+      const headers = [
+        "Data", "Horário", "Tipo de Registro", "Glicemia Atual", "Alimentos Informados",
+        "Forma de Entrada", "Carboidratos Estimados", "Fonte da Estimativa", "RIC Usada",
+        "FS Usado", "Dose Carboidratos", "Dose Correção", "Dose Total Sugerida", "Dose Aplicada",
+        "Glicemia 2h Pós", "Sintomas", "Atividade Física", "Observações Paciente", "Observações Profissional"
+      ];
+
+      const csvRows = [headers.join(";")];
+
+      window.listLogs.forEach(log => {
+        const rowData = [
+          log.date,
+          log.time,
+          log.type,
+          log.glycemia || "",
+          `"${(log.items || "").replace(/"/g, '""')}"`,
+          log.entryMode || "manual",
+          log.carbs || 0,
+          `"${(log.source || "").replace(/"/g, '""')}"`,
+          log.ricUsed || "",
+          log.fsUsed || "",
+          log.calculatedCarbDose || "",
+          log.calculatedCorrectionDose || "",
+          log.totalSuggestedDose || "",
+          log.appliedDose || "",
+          log.glycemiaPost || "",
+          `"${(log.symptoms || "").replace(/"/g, '""')}"`,
+          `"${(log.exercise || "").replace(/"/g, '""')}"`,
+          `"${(log.notes || "").replace(/"/g, '""')}"`,
+          `"${(log.profNotes || "").replace(/"/g, '""')}"`
+        ];
+        csvRows.push(rowData.join(";"));
+      });
+
+      const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + csvRows.join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `planilha_diabetica_suzimara_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    };
+  </script>
+</body>
+</html>
